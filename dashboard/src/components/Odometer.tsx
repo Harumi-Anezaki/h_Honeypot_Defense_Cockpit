@@ -30,7 +30,12 @@ export function Odometer({ value }: { value: number }) {
         {[...text].map((character, index) => {
           // Counted from the right, so that a drum keeps its place when the number gets longer.
           const place = text.length - index;
-          return character === ',' ? <i key={place}>,</i> : <Drum key={place} digit={Number(character)} />;
+          if (character !== ',') return <Drum key={place} digit={Number(character)} />;
+          return (
+            <i key={place} className="comma">
+              ,
+            </i>
+          );
         })}
       </span>
     </span>

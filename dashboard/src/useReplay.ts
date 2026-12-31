@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { StreamEvent } from '../shared/model.ts';
 
 /** Longest list any screen can show. */
-const KEPT = 28;
+const KEPT = 100;
 const FIRST_WAIT = 2100;
 const SHORTEST_WAIT = 300;
 const LONGEST_WAIT = 2600;

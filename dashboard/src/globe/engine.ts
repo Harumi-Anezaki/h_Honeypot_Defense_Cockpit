@@ -2,177 +2,215 @@
 import * as THREE from 'three';
 import type { Place } from '../../shared/model.ts';
 import { countryAt } from './atlas.ts';
-import { Cells, createBody, Lines, type Uniforms } from './layers.ts';
-import { Orbit } from './orbit.ts';
-import { angleBetween, toPlace, toVector, type Vector } from './sphere.ts';
+import { createBackdrop } from './backdrop.ts';
+import { Director, paceOver } from './director.ts';
+import { Finish } from './finish.ts';
+import { createFort } from './fort.ts';
+import { buildHoneycomb } from './honeycomb.ts';
+import { placeLabels, type Label } from './labels.ts';
+import { Land } from './land.ts';
+import { Lens, type Frame } from './lens.ts';
+import { Hits, type Uniforms } from './paint.ts';
+import { angleBetween, bearing, toPlace, toVector, type Vector } from './sphere.ts';
+import { Traffic } from './traffic.ts';
 
-/** Camera distance, in globe radii, and the slope of the line from there to the outline of the globe. */
-const DISTANCE = 4;
-const SLOPE = 1 / Math.sqrt(DISTANCE ** 2 - 1);
-const REVEAL_SECONDS = 1.9;
+const FREQUENCY = 64;
+const REVEAL_SECONDS = 2.6;
 const RADIAN = 180 / Math.PI;
+/** More pixels than this cost more than they show. */
+const MOST_PIXELS = 2_600_000;
+/** The clock of the shaders goes back to this many seconds before their numbers get too coarse for smooth motion. */
+const LATE = 3600;
 
-interface Palette {
-  page: Vector;
+export interface Palette {
+  sea: Vector;
   air: Vector;
   land: Vector;
-  white: Vector;
+  gold: Vector;
 }
 
-interface Traffic {
+interface Source {
   code: string;
   lat: number;
   lng: number;
   count: number;
 }
 
-interface Label {
-  element: HTMLElement;
-  width: number;
-  lat: number;
-  lng: number;
-}
-
 export class GlobeEngine {
+  /** The most important first. */
   labels: Label[] = [];
+  /** Resolves with the first picture. */
+  readonly ready: Promise<void>;
   /** Called with the country under the pointer, or null. */
   onPoint: (code: string | null) => void = () => {};
+  private readonly canvas: HTMLCanvasElement;
   private readonly renderer: THREE.WebGLRenderer;
+  private readonly finish: Finish;
   private readonly scene = new THREE.Scene();
-  private readonly camera = new THREE.PerspectiveCamera(40, 1, 0.5, 12);
-  private readonly world = new THREE.Group();
-  private readonly orbit: Orbit;
-  private readonly cells: Cells;
-  private readonly lines: Lines;
+  private readonly hits = new Hits();
+  private readonly director: Director;
+  private readonly lens: Lens;
+  private readonly land: Land;
+  private readonly traffic: Traffic;
   private readonly watcher: IntersectionObserver;
+  /** Ends when the globe is taken away. */
+  private readonly life = new AbortController();
   private readonly uniforms: Uniforms;
-  private readonly home: THREE.Vector3;
-  private traffic: (Traffic & { place: Vector })[] = [];
-  private size = { width: 1, height: 1, radius: 1 };
+  private readonly home: Vector;
+  private sources: (Source & { place: Vector })[] = [];
+  private size = { width: 1, height: 1, frame: { left: 0, top: 0, width: 1, height: 1 } as Frame };
   private pointer: { x: number; y: number; time: number } | null = null;
   private pointed: string | null = null;
-  private motion = true;
+  private motion: boolean;
   private onScreen = true;
   private request = 0;
   private last = 0;
   private awakeUntil = 0;
-  /** When the first picture was ready. The clock stands still until then, because the first one takes long. */
+  /** When the first picture was drawn. Before that, the clock stands still. */
   private born: number | null = null;
-  private readonly canvas: HTMLCanvasElement;
 
-  constructor(canvas: HTMLCanvasElement, home: Place, palette: Palette) {
+  constructor(canvas: HTMLCanvasElement, home: Place, palette: Palette, motion: boolean) {
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.motion = motion;
+    this.renderer = new THREE.WebGLRenderer({ canvas, alpha: true, powerPreference: 'high-performance' });
+    this.renderer.setClearColor(0x000000, 0);
+    this.home = toVector(home.lat, home.lng);
     const color = (value: Vector) => ({ value: new THREE.Vector3(...value) });
     this.uniforms = {
+      ...this.hits.uniforms,
       uTime: { value: 0 },
       uReveal: { value: 0 },
-      uBoost: { value: 1 },
+      uStill: { value: motion ? 0 : 1 },
       uScreen: { value: new THREE.Vector2(1, 1) },
-      uPage: color(palette.page),
+      uCenter: { value: new THREE.Vector2() },
+      uRadius: { value: 1 },
+      uPixel: { value: 1 },
+      uGlow: { value: new THREE.Vector2() },
+      uFlare: { value: new THREE.Vector3() },
+      uCeiling: { value: 0 },
+      uHome: color(this.home),
+      uSea: color(palette.sea),
       uAir: color(palette.air),
       uLand: color(palette.land),
-      uRadius: { value: 1 },
+      uGold: color(palette.gold),
     };
-    const target = toVector(home.lat, home.lng);
-    this.home = new THREE.Vector3(...target);
-    this.cells = new Cells(target, this.uniforms);
-    this.lines = new Lines(target, palette.white, this.uniforms);
-    this.world.add(this.cells.mesh, ...this.lines.meshes);
-    this.scene.add(createBody(this.uniforms), this.world);
-    this.camera.position.z = DISTANCE;
-    // Look from the west of the server, so that most of the incoming lines are on this side.
-    this.orbit = new Orbit({ lat: Math.max(-40, Math.min(34, home.lat)), lng: home.lng - 38 });
+    this.director = new Director(motion);
+    this.lens = new Lens(this.home);
 
-    canvas.addEventListener('pointerdown', this.press);
-    canvas.addEventListener('pointermove', this.move);
-    canvas.addEventListener('pointerup', this.release);
-    canvas.addEventListener('pointercancel', this.release);
-    canvas.addEventListener('pointerleave', this.leave);
+    this.land = new Land(buildHoneycomb(FREQUENCY), this.home, this.uniforms);
+    this.traffic = new Traffic(this.home, palette.gold, this.uniforms);
+    const backdrop = createBackdrop(FREQUENCY, this.uniforms);
+    const fort = createFort(this.home, palette.gold, this.uniforms);
+    this.lens.world.add(...backdrop.world, this.land.mesh, ...this.traffic.meshes, ...fort);
+    this.scene.add(this.lens.world, backdrop.air);
+    this.finish = new Finish(this.renderer, this.uniforms);
+
+    const { signal } = this.life;
+    canvas.addEventListener('pointerdown', this.press, { signal });
+    canvas.addEventListener('pointermove', this.move, { signal });
+    canvas.addEventListener('pointerup', this.release, { signal });
+    canvas.addEventListener('pointercancel', this.release, { signal });
+    canvas.addEventListener('pointerleave', () => this.point(null), { signal });
     this.watcher = new IntersectionObserver(([entry]) => {
       this.onScreen = entry.isIntersecting;
       this.wake(0.1);
     });
     this.watcher.observe(canvas);
+    this.ready = this.finish.prepare(this.scene, this.lens.camera).then(this.begin);
   }
 
-  /** `radius` is the size of the globe's outline on screen. All values are CSS pixels. */
-  resize(width: number, height: number, radius: number): void {
-    this.size = { width, height, radius };
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  /** All values are CSS pixels. */
+  resize(width: number, height: number, frame: Frame): void {
+    this.size = { width, height, frame };
+    const ratio = Math.min(window.devicePixelRatio, 2, Math.sqrt(MOST_PIXELS / (width * height)));
+    this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(width, height, false);
-    this.camera.aspect = width / height;
-    this.camera.fov = 2 * Math.atan((height / 2 / radius) * SLOPE) * RADIAN;
-    this.camera.updateProjectionMatrix();
+    this.finish.resize(this.canvas.width, this.canvas.height);
     this.uniforms.uScreen.value.set(width, height);
-    this.uniforms.uRadius.value = radius;
+    this.uniforms.uPixel.value = ratio;
+    this.uniforms.uCeiling.value = frame.top;
+    if (this.born === null) return;
+    // At once: a new size has emptied the canvas.
     this.draw(performance.now());
-    this.born ??= performance.now();
-    this.wake(REVEAL_SECONDS + 1);
+    this.wake(0.1);
   }
 
-  setTraffic(countries: Traffic[]): void {
+  setTraffic(countries: Source[]): void {
     const highest = Math.max(1, ...countries.map(({ count }) => count));
-    this.traffic = countries.map((country) => ({ ...country, place: toVector(country.lat, country.lng) }));
     const level = (count: number) => Math.sqrt(count / highest);
-    this.cells.setTraffic(new Map(countries.map(({ code, count }) => [code, level(count)])));
-    this.lines.setTraffic(this.traffic.map(({ place, count }) => ({ place, level: level(count) })));
+    this.sources = countries.map((country) => ({ ...country, place: toVector(country.lat, country.lng) }));
+    this.director.pace = paceOver(
+      this.sources.map(({ place, count }) => ({ turn: bearing(this.home, place) - 180, level: level(count) })),
+    );
+    this.land.setTraffic(new Map(countries.map(({ code, count }) => [code, level(count)])));
+    this.traffic.setTraffic(this.sources.map(({ place, count }) => ({ place, level: level(count) })));
     this.wake(0.1);
   }
 
   /** When still, the lines alone show where the records came from. */
   setMotion(motion: boolean): void {
     this.motion = motion;
-    this.uniforms.uBoost.value = motion ? 1 : 1.7;
+    this.uniforms.uStill.value = motion ? 0 : 1;
     this.wake(0.1);
   }
 
-  /** Play one record: the country lights up, a comet flies, and its arrival sends out a ripple. */
-  launch(from: { code: string; lat: number; lng: number }, color: Vector): void {
+  /** Play one record: its country rises, a light flies, and the shield sends its colour through the honeycomb. */
+  launch(from: { code: string; lat: number; lng: number }, tint: Vector): void {
+    this.rewind();
     const now = this.time(performance.now());
-    this.cells.flash(from.code, color, now);
-    this.cells.ripple(color, this.lines.launch(toVector(from.lat, from.lng), color, now));
+    const color = new THREE.Vector3(...tint);
+    this.land.flash(from.code, color, now);
+    const arrival = this.traffic.launch(toVector(from.lat, from.lng), color, now);
+    this.hits.add(arrival.place, color, arrival.time);
     this.wake(5);
   }
 
   highlight(code: string | null): void {
-    this.cells.highlight(code);
+    this.land.highlight(code);
     this.wake(0.1);
   }
 
-  /** Turn to a country. Seen a little from the side, its line to the server keeps the shape of an arc. */
+  /** Turn to a country, a little from the side, so that its line to the server keeps the shape of an arc. */
   visit({ lat, lng }: { lat: number; lng: number }): void {
-    const country = new THREE.Vector3(...toVector(lat, lng));
-    const aside = country.clone().cross(this.home).normalize();
-    if (aside.y > 0) aside.negate();
-    const view = country.addScaledVector(this.home, 0.2).addScaledVector(aside, 0.4).normalize();
-    this.orbit.show(toPlace(view.toArray()));
+    const place = toVector(lat, lng);
+    const away = angleBetween(this.home, place);
+    // The same angle moves a country further out of the middle when it is a quarter of the globe away.
+    const aside = Math.min(24, 11 / Math.sin(away));
+    this.director.visit({ turn: bearing(this.home, place) - 180 + aside, lean: away * RADIAN + 26, near: 0.25 });
     this.wake(3);
   }
 
   dispose(): void {
+    this.life.abort();
     cancelAnimationFrame(this.request);
     this.watcher.disconnect();
-    for (const [name, listener] of [
-      ['pointerdown', this.press],
-      ['pointermove', this.move],
-      ['pointerup', this.release],
-      ['pointercancel', this.release],
-      ['pointerleave', this.leave],
-    ] as const) {
-      this.canvas.removeEventListener(name, listener);
-    }
     this.scene.traverse((object) => {
-      if (!(object instanceof THREE.Mesh)) return;
+      if (!(object instanceof THREE.Mesh || object instanceof THREE.Points)) return;
       object.geometry.dispose();
       object.material.dispose();
     });
-    this.cells.dispose();
+    this.land.dispose();
+    this.finish.dispose();
     this.renderer.dispose();
   }
 
+  private readonly begin = (): void => {
+    if (this.life.signal.aborted) return;
+    this.draw(performance.now());
+    this.born = performance.now();
+    this.wake(REVEAL_SECONDS + 1);
+  };
+
   private time(now: number): number {
     return this.born === null ? 0 : Math.max(0, now - this.born) / 1000;
+  }
+
+  /** Everything keeps its distance in time, so that nothing jumps. */
+  private rewind(): void {
+    const extra = this.time(performance.now()) - LATE;
+    if (this.born === null || extra < LATE) return;
+    this.born += extra * 1000;
+    for (const part of [this.hits, this.traffic, this.land]) part.rewind(extra);
   }
 
   /** Keep drawing for a while. Without this, and without motion, nothing is redrawn. */
@@ -182,14 +220,15 @@ export class GlobeEngine {
   }
 
   private schedule(): void {
-    if (this.request === 0 && this.onScreen) this.request = requestAnimationFrame(this.frame);
+    if (this.born === null || this.life.signal.aborted || this.request !== 0 || !this.onScreen) return;
+    this.request = requestAnimationFrame(this.frame);
   }
 
   private readonly frame = (now: number): void => {
     this.request = 0;
     const seconds = Math.min(0.1, (now - this.last) / 1000);
     this.last = now;
-    const moved = this.orbit.step(seconds, this.motion);
+    const moved = this.director.step(seconds, this.motion);
     this.draw(now);
     if (moved || this.motion || now < this.awakeUntil) this.schedule();
   };
@@ -197,40 +236,25 @@ export class GlobeEngine {
   private draw(now: number): void {
     const time = this.time(now);
     this.uniforms.uTime.value = time;
-    const share = this.motion ? Math.min(1, time / REVEAL_SECONDS) : 1;
-    this.uniforms.uReveal.value = 1 - (1 - share) ** 2;
-    this.world.rotation.set(this.orbit.lat / RADIAN, -this.orbit.lng / RADIAN, 0);
-    this.world.updateMatrixWorld();
-    this.renderer.render(this.scene, this.camera);
-    this.placeLabels();
+    this.uniforms.uReveal.value = this.motion ? Math.min(1, time / REVEAL_SECONDS) : 1;
+    this.aim();
+    this.finish.render(this.scene, this.lens.camera);
+    placeLabels(this.labels, this.lens, this.size.frame);
   }
 
-  private placeLabels(): void {
-    const { width, height, radius } = this.size;
-    for (const { element, lat, lng, width: wide } of this.labels) {
-      const at = new THREE.Vector3(...toVector(lat, lng)).applyMatrix4(this.world.matrixWorld);
-      // 1 / DISTANCE is the height at which a point disappears behind the outline.
-      const seen = Math.max(0, Math.min(1, (at.z - 1 / DISTANCE) / 0.16));
-      const scale = radius / SLOPE / (DISTANCE - at.z);
-      const x = width / 2 + at.x * scale;
-      // Beside its mark: on the right, or on the left where the window ends.
-      const side = x + wide + 24 > width ? -wide - 16 : 16;
-      element.style.transform = `translate(${x + side}px, ${height / 2 - at.y * scale}px)`;
-      element.style.opacity = String(seen);
-    }
-  }
-
-  /** The place on the globe under a point of the canvas. */
-  private locate(x: number, y: number): Vector | null {
-    const { width, height, radius } = this.size;
-    const across = ((x - width / 2) / radius) * SLOPE;
-    const up = ((height / 2 - y) / radius) * SLOPE;
-    const ray = new THREE.Vector3(across, up, -1).normalize();
-    const along = -ray.z * DISTANCE;
-    const inside = along ** 2 - (DISTANCE ** 2 - 1);
-    if (inside < 0) return null;
-    const hit = ray.multiplyScalar(along - Math.sqrt(inside)).add(this.camera.position);
-    return hit.applyMatrix4(this.world.matrixWorld.clone().invert()).toArray();
+  /** Point the camera, and tell the shaders where the globe and the fort are on the screen. */
+  private aim(): void {
+    const { width, height, frame } = this.size;
+    const { lean } = this.director.pose;
+    this.lens.aim(this.director.pose, width, height, frame);
+    const { x, y, radius } = this.lens;
+    const fort = this.lens.project(this.home, 0.1);
+    const { uRadius, uCenter, uGlow, uFlare } = this.uniforms;
+    uRadius.value = radius;
+    uCenter.value.set(x - width / 2, height / 2 - y);
+    const behind = Math.max(0, Math.min(1, lean / 40, (150 - lean) / 60));
+    uGlow.value.set(Math.atan2(fort.x - x, y - fort.y), behind);
+    uFlare.value.set(fort.x / width, 1 - fort.y / height, fort.seen * 0.8);
   }
 
   private point(code: string | null): void {
@@ -240,34 +264,32 @@ export class GlobeEngine {
   }
 
   private readonly press = (event: PointerEvent): void => {
-    if (event.button !== 0 || !this.locate(event.offsetX, event.offsetY)) return;
+    if (event.button !== 0 || !this.lens.locate(event.offsetX, event.offsetY)) return;
     this.canvas.setPointerCapture(event.pointerId);
     this.pointer = { x: event.clientX, y: event.clientY, time: event.timeStamp };
-    this.orbit.dragging = true;
+    this.director.dragging = true;
   };
 
   private readonly move = (event: PointerEvent): void => {
     if (this.pointer) {
-      const degrees = RADIAN / this.size.radius;
+      const degrees = RADIAN / this.lens.radius;
       const [x, y] = [event.clientX - this.pointer.x, event.clientY - this.pointer.y];
-      this.orbit.drag(-x * degrees, y * degrees, (event.timeStamp - this.pointer.time) / 1000);
+      this.director.drag(x * degrees, -y * degrees, (event.timeStamp - this.pointer.time) / 1000);
       this.pointer = { x: event.clientX, y: event.clientY, time: event.timeStamp };
       this.wake(3);
     }
-    const place = this.locate(event.offsetX, event.offsetY);
+    const place = this.lens.locate(event.offsetX, event.offsetY);
     this.canvas.style.cursor = this.pointer ? 'grabbing' : place ? 'grab' : '';
     if (!place) return this.point(null);
     // Small countries are easier to hit through their mark than through their outline.
-    const near = this.traffic.find((country) => angleBetween(country.place, place) < 0.03);
+    const near = this.sources.find((source) => angleBetween(source.place, place) < 0.03);
     const { lat, lng } = toPlace(place);
     this.point(near?.code ?? countryAt(lat, lng));
   };
 
   private readonly release = (): void => {
     this.pointer = null;
-    this.orbit.dragging = false;
+    this.director.dragging = false;
     this.wake(3);
   };
-
-  private readonly leave = (): void => this.point(null);
 }

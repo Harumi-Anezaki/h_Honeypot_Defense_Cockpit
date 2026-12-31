@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Vector3 } from 'three';
 import { countryPlace } from '../server/geo.ts';
+import { shareCells } from '../src/comb.ts';
 import { countryAt } from '../src/globe/atlas.ts';
 import isoCodes from '../src/globe/country-codes.json' with { type: 'json' };
+import { Director, paceOver, type Pose } from '../src/globe/director.ts';
 import { buildHoneycomb } from '../src/globe/honeycomb.ts';
-import { Orbit } from '../src/globe/orbit.ts';
-import { angleBetween, nearestTurn, toPlace, toVector } from '../src/globe/sphere.ts';
+import { Lens } from '../src/globe/lens.ts';
+import { SHIELD } from '../src/globe/paint.ts';
+import { angleBetween, bearing, nearestTurn, toPlace, toVector } from '../src/globe/sphere.ts';
+import { heightOfPath, pathAt, untilShield } from '../src/globe/traffic.ts';
 import type { StreamEvent } from '../shared/model.ts';
 import { updateQueue, waitFor } from '../src/useReplay.ts';
 
@@ -15,6 +20,13 @@ describe('positions on the sphere', () => {
       const place = toPlace(toVector(lat, lng));
       assert.ok(Math.abs(place.lat - lat) < 1e-9 && Math.abs(place.lng - lng) < 1e-9, `${lat}, ${lng}`);
     }
+  });
+
+  it('know the direction to another place', () => {
+    const tokyo = toVector(35.68, 139.76);
+    assert.ok(Math.abs(bearing(tokyo, toVector(39.9, 116.4)) + 70) < 2); // Beijing
+    assert.ok(Math.abs(bearing(tokyo, toVector(-33.87, 151.2)) - 170) < 2); // Sydney
+    assert.ok(Math.abs(bearing(tokyo, toVector(34.05, -118.24)) - 55.5) < 2); // Los Angeles
   });
 
   it('turn the short way round', () => {
@@ -70,33 +82,111 @@ describe('countryAt', () => {
   });
 });
 
-describe('Orbit', () => {
-  const run = (orbit: Orbit, seconds: number, sway: boolean) => {
+describe('Director', () => {
+  const run = (director: Director, seconds: number, running: boolean) => {
     let moved = false;
-    for (let step = 0; step < seconds * 60; step += 1) moved = orbit.step(1 / 60, sway);
+    for (let step = 0; step < seconds * 60; step += 1) moved = director.step(1 / 60, running);
     return moved;
   };
 
   it('visits a country the short way round and stays there while nothing plays', () => {
-    const orbit = new Orbit({ lat: 34, lng: 170 });
-    orbit.show({ lat: -10, lng: -170 });
-    assert.equal(run(orbit, 20, false), false);
-    assert.ok(Math.abs(orbit.lat + 10) < 0.1 && Math.abs(orbit.lng - 190) < 0.1);
+    const director = new Director(false);
+    const { turn } = director.pose;
+    director.visit({ turn: turn + 350, lean: 90, near: 0.25 });
+    assert.equal(run(director, 20, false), false);
+    const { pose } = director;
+    assert.ok(Math.abs(pose.turn - (turn - 10)) < 0.1 && Math.abs(pose.lean - 90) < 0.1);
+    assert.ok(Math.abs(pose.near - 0.25) < 0.01);
   });
 
-  it('returns to its place by itself while records are played', () => {
-    const orbit = new Orbit({ lat: 34, lng: 100 });
-    orbit.show({ lat: -20, lng: 0 });
-    run(orbit, 5, true);
-    assert.ok(Math.abs(orbit.lng) < 1);
-    run(orbit, 20, true);
-    assert.ok(Math.abs(orbit.lat - 34) < 1 && Math.abs(orbit.lng - 100) < 30);
+  it('goes back to its film by itself while records are played', () => {
+    const director = new Director(true);
+    director.visit({ turn: 200, lean: 150, near: 0.25 });
+    run(director, 5, true);
+    assert.ok(Math.abs(director.pose.lean - 150) < 1);
+    run(director, 15, true);
+    assert.ok(director.pose.lean < 60);
+  });
+
+  it('stands still while the reader has stopped all motion', () => {
+    assert.equal(run(new Director(false), 1, false), false);
   });
 
   it('never turns over a pole', () => {
-    const orbit = new Orbit({ lat: 0, lng: 0 });
-    for (let step = 0; step < 50; step += 1) orbit.drag(0, 10, 1 / 60);
-    assert.equal(orbit.lat, 80);
+    const director = new Director(false);
+    for (let step = 0; step < 50; step += 1) director.drag(0, 10, 1 / 60);
+    assert.equal(director.pose.lean, 176);
+  });
+});
+
+describe('paceOver', () => {
+  it('turns slowly where many records come from, and quickly over the empty sea', () => {
+    const pace = paceOver([{ turn: 40, level: 1 }, { turn: 70, level: 0.5 }]);
+    assert.ok(pace(45) < 1 && pace(45 + 360) < 1);
+    assert.ok(pace(-90) > 2);
+  });
+
+  it('keeps an ordinary speed without any records', () => {
+    assert.equal(paceOver([])(123), 1);
+  });
+});
+
+describe('Lens', () => {
+  const home = toVector(35.68, 139.76);
+  const frame = { left: 360, top: 214, width: 560, height: 340 };
+  const aim = (pose: Pose) => {
+    const lens = new Lens(home);
+    lens.aim(pose, 1280, 680, frame);
+    return lens;
+  };
+
+  it('finds the place that it draws at a point', () => {
+    const lens = aim({ turn: 52, lean: 46, near: 0 });
+    for (const [lat, lng] of [[35.68, 139.76], [30, 105], [-6, 107], [55, 90]]) {
+      const { x, y, seen } = lens.project(toVector(lat, lng), 0);
+      const found = lens.locate(x, y);
+      assert.ok(found && seen === 1, `${lat}, ${lng}`);
+      assert.ok(angleBetween(found, toVector(lat, lng)) < 1e-6, `${lat}, ${lng}`);
+    }
+    assert.equal(lens.locate(5, 5), null);
+  });
+
+  it('keeps the shield and the horizon below the headline', () => {
+    for (const near of [0, 0.5, 1]) {
+      for (const lean of [10, 40, 62, 90, 120, 170]) {
+        const lens = aim({ turn: 0, lean, near });
+        const shield = lens.project(home, SHIELD);
+        assert.ok(shield.seen === 0 || shield.y > frame.top - 0.01, `near ${near}, lean ${lean}`);
+        assert.ok(lens.y - lens.radius > frame.top, `near ${near}, lean ${lean}`);
+      }
+    }
+  });
+});
+
+describe('paths of the lights', () => {
+  it('end at the shield, not inside it', () => {
+    const home = toVector(35.68, 139.76);
+    for (const [lat, lng] of [[37.5, 127], [39, -98], [-14, -51], [-35.7, -40]]) {
+      const from = toVector(lat, lng);
+      const height = heightOfPath(from, home);
+      const end = untilShield(from, home, height);
+      const away = pathAt(from, home, height, end).distanceTo(new Vector3(...home));
+      assert.ok(away >= SHIELD && away < SHIELD * 1.35, `${lat}, ${lng}: ${away}`);
+    }
+  });
+});
+
+describe('shareCells', () => {
+  it('gives every cell away, in proportion', () => {
+    assert.deepEqual(shareCells([2552, 1678, 261, 161, 149, 199], 100), [51, 34, 5, 3, 3, 4]);
+    for (const counts of [[1, 1, 1], [7, 0, 0], [333, 333, 334], [1, 2, 3, 4, 5, 6]]) {
+      assert.equal(shareCells(counts, 100).reduce((sum, share) => sum + share, 0), 100, counts.join());
+    }
+  });
+
+  it('never hides a kind that was recorded, and never shows one that was not', () => {
+    assert.deepEqual(shareCells([1_100_000, 1, 0, 1, 1, 1], 100), [96, 1, 0, 1, 1, 1]);
+    assert.deepEqual(shareCells([0, 0, 0], 100), [0, 0, 0]);
   });
 });
 

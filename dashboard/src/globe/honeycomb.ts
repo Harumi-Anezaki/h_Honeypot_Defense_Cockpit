@@ -1,7 +1,7 @@
 /** A sphere covered with a honeycomb: hexagons, and the twelve pentagons that no sphere can avoid. */
 import type { Vector } from './sphere.ts';
 
-interface Cell {
+export interface Cell {
   center: Vector;
   /** In order around the centre, on the unit sphere. */
   corners: Vector[];
@@ -9,12 +9,12 @@ interface Cell {
 
 const G = (1 + Math.sqrt(5)) / 2;
 /** An icosahedron. */
-const POINTS: Vector[] = [
+export const POINTS: Vector[] = [
   ...([[-1, G, 0], [1, G, 0], [-1, -G, 0], [1, -G, 0]] as Vector[]),
   ...([[0, -1, G], [0, 1, G], [0, -1, -G], [0, 1, -G]] as Vector[]),
   ...([[G, 0, -1], [G, 0, 1], [-G, 0, -1], [-G, 0, 1]] as Vector[]),
 ];
-const FACES = [
+export const FACES = [
   ...[[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11]],
   ...[[1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8]],
   ...[[3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9]],

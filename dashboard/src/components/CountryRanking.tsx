@@ -6,7 +6,8 @@ import { Flash } from './Flash.tsx';
 import { Panel } from './Panel.tsx';
 import { Sheet } from './Sheet.tsx';
 
-const ROW = 33;
+/** Height of a row, in rem. */
+const ROW = 2.1;
 
 interface CountryRankingProps {
   data: DashboardData;
@@ -17,7 +18,7 @@ interface CountryRankingProps {
 
 export function CountryRanking({ data, current, onPoint, onVisit }: CountryRankingProps) {
   const { countries, unknownCountry, total } = data;
-  const { frame, rows, style } = useFit<HTMLOListElement>(ROW, 4);
+  const { frame, rows, style } = useFit<HTMLOListElement>(ROW, 3);
   const highest = countries[0]?.count ?? 1;
   const table = (
     <table>
@@ -62,7 +63,7 @@ export function CountryRanking({ data, current, onPoint, onVisit }: CountryRanki
               onClick={() => onVisit(country)}
             >
               <span>{country.name}</span>
-              <span className="number">{formatCount(country.count)}</span>
+              <strong>{formatCount(country.count)}</strong>
             </button>
             <i className="bar" style={{ width: `${(country.count / highest) * 100}%` }} />
           </li>

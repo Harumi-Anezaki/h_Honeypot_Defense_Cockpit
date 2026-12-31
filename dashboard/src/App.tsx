@@ -1,11 +1,12 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { RANGES, SOURCES, type CountryCount, type Range, type Source, type StreamEvent } from '../shared/model.ts';
-import { CategoryRing } from './components/CategoryRing.tsx';
+import { CategoryComb } from './components/CategoryComb.tsx';
 import { Segmented, Toggle } from './components/Controls.tsx';
 import { CountryRanking } from './components/CountryRanking.tsx';
+import { Facts } from './components/Facts.tsx';
 import { Feed } from './components/Feed.tsx';
-import { Hero } from './components/Hero.tsx';
-import { HourDial } from './components/HourDial.tsx';
+import { Headline } from './components/Headline.tsx';
+import { HourBars } from './components/HourBars.tsx';
 import { LogStream } from './components/LogStream.tsx';
 import { Notices } from './components/Notices.tsx';
 import { PathRanking } from './components/PathRanking.tsx';
@@ -36,7 +37,7 @@ export function App() {
   const [pointed, setPointed] = useState<string | null>(null);
   const [visit, setVisit] = useState<CountryCount | null>(null);
   const [drawable] = useState(canDraw3d);
-  /** Building the globe takes a moment. The dial waits for it, so that both light up together. */
+  /** Building the globe takes a moment. Everything else waits for it, so that all of it lights up together. */
   const [lit, setLit] = useState(!drawable);
   const { data, failed, outdated } = useDashboard(source, range, reveal, paused);
   const played = useReplay(data?.events ?? NO_EVENTS, playing);
@@ -48,7 +49,7 @@ export function App() {
 
   return (
     <>
-      <main className={outdated ? 'stage is-outdated' : 'stage'} aria-busy={outdated}>
+      <main className={`stage${lit ? ' is-lit' : ''}${outdated ? ' is-outdated' : ''}`} aria-busy={outdated}>
         <header className="masthead">
           <h1>
             <svg viewBox="-10 -11 20 22" aria-hidden="true">
@@ -64,23 +65,11 @@ export function App() {
           </div>
         </header>
 
-        <div className="story">
-          {data ? (
-            <>
-              <Hero data={data}>
-                <Notices data={data} source={source} failed={failed} />
-              </Hero>
-              <Feed events={data.events} played={played} playing={playing} onPlaying={setPlaying} />
-            </>
-          ) : (
-            <Notices data={data} source={source} failed={failed} />
-          )}
-        </div>
-
-        <div className="scope">
+        <div className="scene">
           {data && (
             <>
-              {drawable && (
+              <Headline data={data} />
+              {drawable ? (
                 <Suspense>
                   <GlobeView
                     data={data}
@@ -91,33 +80,45 @@ export function App() {
                     onReady={setLit}
                   />
                 </Suspense>
-              )}
-              <HourDial hourly={data.hourly} total={data.total} current={current} lit={lit} />
-              {!drawable && (
-                <p className="scope-message">
+              ) : (
+                <p className="globe-message">
                   このブラウザーでは地球儀を表示できません。「送信元の国・地域」の「表で見る」で、件数を確認できます。
                 </p>
               )}
-              <div className="caption is-right">
+              <HourBars hourly={data.hourly} total={data.total} current={current} />
+              <p className="scene-note">
                 {drawable && (
                   <>
-                    <h2>{playing ? '飛んでくる光' : '白い線'}</h2>
-                    <p>{playing ? '1つが1件の記録です' : '国ごとの道すじです'}</p>
-                    <p>{playing ? '色は種別を表します' : '多い国ほど太い線です'}</p>
+                    <span>{playing ? '光1つが1件の記録で、色は種別です' : '金色の線は、国ごとの道すじです'}</span>
+                    <span>高く明るい国ほど、件数が多い国です</span>
                   </>
                 )}
                 <a className="quiet" href="#log">
                   記録の詳細へ
                 </a>
-              </div>
+              </p>
             </>
+          )}
+        </div>
+
+        <div className="story">
+          {data && <Facts data={data} />}
+          <Notices data={data} source={source} failed={failed} />
+          {data && (
+            <Feed
+              events={data.events}
+              played={played}
+              playing={playing}
+              home={data.home.label}
+              onPlaying={setPlaying}
+            />
           )}
         </div>
 
         <div className="figures">
           {data && (
             <>
-              <CategoryRing categories={data.categories} total={data.total} current={current} />
+              <CategoryComb categories={data.categories} total={data.total} current={current} />
               <CountryRanking
                 data={data}
                 current={current}

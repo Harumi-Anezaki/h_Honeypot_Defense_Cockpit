@@ -52,9 +52,12 @@
 │  ├─ vite.config.ts         待ち受けの範囲と設定の読み込み
 │  ├─ shared/model.ts        サーバーと画面で共通の型
 │  ├─ server/                plugin.ts（API）/ log-store.ts（読み込み）/ event.ts（1行の検査）/ aggregate.ts（集計）/ geo.ts（国判定）
-│  ├─ src/                   App.tsx / useDashboard.ts（取得）/ useReplay.ts（再生）/ useFit.ts（入る行数）/ format.ts / styles.css（色）
+│  ├─ src/                   App.tsx / useDashboard.ts（取得）/ useReplay.ts（再生）/ useFit.ts（入る行数）/ comb.ts（六角形の割り当て）/ format.ts / styles.css（色）
 │  │  ├─ components/         画面の部品。GlobeView.tsx が globe/ とつなぐ
-│  │  └─ globe/              engine.ts（進行）/ layers.ts（描くもの）/ shaders.ts（GPUのプログラム）/ honeycomb.ts（六角形のマス）/ atlas.ts（国の位置）/ orbit.ts（見る向き）/ sphere.ts（座標）
+│  │  └─ globe/              engine.ts（進行）/ director.ts（カメラの動き）/ lens.ts（画面での位置）/ labels.ts（国名の置き場所）
+│  │                         land.ts（国の柱）/ fort.ts（砦とシールド）/ traffic.ts（線と光）/ backdrop.ts（海・空気・星）
+│  │                         paint.ts・batch.ts（描画の共通部品）/ finish.ts（光のにじみと色調）
+│  │                         honeycomb.ts（六角形のマス）/ atlas.ts（国の位置）/ sphere.ts（座標）
 │  ├─ scripts/               update-geoip.mjs（国判定データの取得）
 │  ├─ tests/
 │  └─ data/                  mock/ live/ geoip/（すべて Git 管理外）
@@ -113,10 +116,11 @@
 ### 画面
 
 - 暗い配色だけにし、色は `styles.css` の先頭の変数にまとめる。
-- 白は「全件」、そのほかの色は種別を表す。枠、背景、ボタンに色を付けない。
+- 金色は「全件」、ハニーポット自身、選択中の項目を表す。そのほかの色は種別を表し、種別と関係のない所には使わない。
 - 種別の色と並びは、隣り合う色の見分けやすさを検査して決めたので、入れ替えない。
 - 色だけで区別しない。種別の名前と数字を、必ず横に出す。
 - 最初に見える画面（`.stage`）は人に見せる場所なので、送信元のIPアドレス、ID、パスワードを出さない。これらは「記録の詳細」だけに置く。
+- 中央の大きな数字は、いつでも読めるようにする。地球儀とシールドは、数字の下から描き始める（`lens.ts` の `frame`）。
 - 飛んでくる光は、直近100件の再生。今起きている攻撃のように書かない。
 - 動きには止める方法を付け、OSで動きを減らす設定の時は、止めた状態で始める。
 - 文言は短く、「です・ます」で書く。お知らせには、何が起きたかと、次に何をすればよいかを書く。

@@ -65,7 +65,8 @@ function contains({ rings, west, east, south, north }: Shape, lat: number, place
   let inside = false;
   for (const ring of rings) {
     for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [[x1, y1], [x2, y2]] = [ring[i], ring[j]];
+      const [x1, y1] = ring[i];
+      const [x2, y2] = ring[j];
       if (y1 > lat !== y2 > lat && lng < ((x2 - x1) * (lat - y1)) / (y2 - y1) + x1) inside = !inside;
     }
   }

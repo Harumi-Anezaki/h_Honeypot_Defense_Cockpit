@@ -10,9 +10,9 @@ An HTTP honeypot that only records what attackers send (`collector`), and a dash
 
 - **A honeypot that only records**: It answers `/wp-login.php`, `/admin`, `/phpmyadmin`, `/.env` and similar paths with fake login pages and fake settings files. Whatever it receives is stored as text and never run as a command or SQL. Logins always fail.
 - **Automatic classification**: Fixed rules sort requests into six groups: scan, login attempt, SQL injection style, path traversal style, code injection style, and other. No AI is used.
-- **3D globe**: The land is a honeycomb of hexagons. Countries with more requests are brighter, and lights fly from the source country to your server in the color of the attack type.
+- **3D globe**: Earth at night, built from hexagonal columns. Countries with more requests stand taller and glow in a brighter gold. Lights fly from the source country to your server, which sits under a shield, in the color of the attack type.
 - **Replay of records**: The latest 100 records are played one by one, over and over, and light up the globe and the charts together. This is not a live view of attacks happening right now. You can stop the motion at any time.
-- **Charts and lists**: Requests by hour form a 24-hour scale around the globe. There is also a pie chart of attack types, rankings of countries and targeted paths, and the details of the latest 100 records, updated every five seconds.
+- **Charts and lists**: The total stands in large digits in the middle, surrounded by a bar chart of requests by hour, the shares of the attack types, and rankings of countries and targeted paths. There are also the details of the latest 100 records, and everything is updated every five seconds.
 - **Simulated logs**: You can try the dashboard with made-up logs, without a VPS.
 - **Settings for a VPS**: A firewall that blocks outbound traffic, a container with minimal rights and log rotation. The honeypot cannot be made public until a safety check passes.
 - **A dashboard that stays on your computer**: It runs only on `127.0.0.1` and contacts no other server. Recorded passwords stay hidden until you choose to show them.
@@ -103,6 +103,6 @@ Copy `dashboard/.env.example` to `dashboard/.env`, edit it and restart the dashb
 - The countries shown are derived from the source IP addresses. They do not tell you where an attacker is.
 - The countries shown for simulated logs and local tests are made-up assignments.
 - Only HTTP is received. HTTPS, SSH and other protocols are out of scope.
-- Country data comes from [DB-IP](https://db-ip.com) (CC BY 4.0), the map from Natural Earth (public domain) and the typeface is B612 (SIL Open Font License 1.1).
+- Country data comes from [DB-IP](https://db-ip.com) (CC BY 4.0), the map from Natural Earth (public domain) and the typeface is Chakra Petch (SIL Open Font License 1.1).
 
 See [docs/SPEC.md](docs/SPEC.md) for the full specification, and [docs/DECISIONS.md](docs/DECISIONS.md) for design reasons and what will not be built (both in Japanese).

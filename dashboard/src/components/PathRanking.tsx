@@ -6,7 +6,8 @@ import { Flash } from './Flash.tsx';
 import { Panel } from './Panel.tsx';
 import { Sheet } from './Sheet.tsx';
 
-const ROW = 33;
+/** Height of a row, in rem. */
+const ROW = 2.1;
 
 interface PathRankingProps {
   paths: DashboardData['topPaths'];
@@ -16,7 +17,7 @@ interface PathRankingProps {
 }
 
 export function PathRanking({ paths, others, total, current }: PathRankingProps) {
-  const { frame, rows, style } = useFit<HTMLOListElement>(ROW, 4);
+  const { frame, rows, style } = useFit<HTMLOListElement>(ROW, 3);
   const highest = paths[0]?.count ?? 1;
   const table = (
     <>
@@ -49,8 +50,8 @@ export function PathRanking({ paths, others, total, current }: PathRankingProps)
           <li key={path} title={`${visibleText(path)}\n${formatCount(count)}件（${formatShare(count, total)}）`}>
             <Flash entry={current} when={current?.event.path === path} />
             <div>
-              <span className="mono">{visibleText(path)}</span>
-              <span className="number">{formatCount(count)}</span>
+              <code>{visibleText(path)}</code>
+              <strong>{formatCount(count)}</strong>
             </div>
             <i className="bar" style={{ width: `${(count / highest) * 100}%` }} />
           </li>
