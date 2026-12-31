@@ -1,0 +1,28 @@
+# 秘密情報
+.env
+.env.*
+!.env.example
+
+# 実際のログと国判定データ（IPアドレスや、送信されたID・パスワードを含む）
+/dashboard/data/
+/collector/logs/
+*.jsonl
+*.jsonl-*
+*.mmdb
+*.mmdb.gz
+*.log
+
+# 依存パッケージと生成物
+node_modules/
+dist/
+.vite/
+__pycache__/
+*.py[cod]
+.venv/
+
+# OSとエディター
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

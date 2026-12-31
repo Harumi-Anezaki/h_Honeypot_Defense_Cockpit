@@ -1,0 +1,4 @@
+# Only the package goes into the image: no tests, no logs.
+*
+!honeypot
+**/__pycache__
