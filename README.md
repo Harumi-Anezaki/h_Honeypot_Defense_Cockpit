@@ -10,8 +10,9 @@ An HTTP honeypot that only records what attackers send (`collector`), and a dash
 
 - **A honeypot that only records**: It answers `/wp-login.php`, `/admin`, `/phpmyadmin`, `/.env` and similar paths with fake login pages and fake settings files. Whatever it receives is stored as text and never run as a command or SQL. Logins always fail.
 - **Automatic classification**: Fixed rules sort requests into six groups: scan, login attempt, SQL injection style, path traversal style, code injection style, and other. No AI is used.
-- **3D globe**: Lines run from the source countries to your server. The more requests, the thicker the line.
-- **Charts and lists**: Requests by hour, the ten most targeted paths, a pie chart of attack types and the latest 100 records, updated every five seconds.
+- **3D globe**: The land is a honeycomb of hexagons. Countries with more requests are brighter, and lights fly from the source country to your server in the color of the attack type.
+- **Replay of records**: The latest 100 records are played one by one, over and over, and light up the globe and the charts together. This is not a live view of attacks happening right now. You can stop the motion at any time.
+- **Charts and lists**: Requests by hour form a 24-hour scale around the globe. There is also a pie chart of attack types, rankings of countries and targeted paths, and the details of the latest 100 records, updated every five seconds.
 - **Simulated logs**: You can try the dashboard with made-up logs, without a VPS.
 - **Settings for a VPS**: A firewall that blocks outbound traffic, a container with minimal rights and log rotation. The honeypot cannot be made public until a safety check passes.
 - **A dashboard that stays on your computer**: It runs only on `127.0.0.1` and contacts no other server. Recorded passwords stay hidden until you choose to show them.
@@ -34,7 +35,7 @@ py tools/generate_mock_logs.py
 npm.cmd --prefix dashboard start
 ```
 
-Open `http://127.0.0.1:5173` in your browser. To stop, press `Ctrl+C` in the terminal. The dashboard itself is in Japanese.
+Open `http://127.0.0.1:5173` in your browser. When you show it to others, press `F11` for full screen. To stop, press `Ctrl+C` in the terminal. The dashboard itself is in Japanese.
 
 ### 2. Try the honeypot on your own computer
 
@@ -97,10 +98,11 @@ Copy `dashboard/.env.example` to `dashboard/.env`, edit it and restart the dashb
 
 - **Before exposing it, read [SECURITY.md](SECURITY.md) (Japanese) and complete every check.** With wrong settings, the server could be used to attack others.
 - The log contains source IP addresses and the submitted IDs and passwords as they were sent. Do not commit or publish it (`.gitignore` already excludes it).
+- When you show the screen to others, show only the part that is visible at first. The section below it, 「記録の詳細」 (record details), contains source IP addresses and submitted IDs. The paths sent by attackers appear as they are, even in the first part.
 - Never try the recorded IDs and passwords on other services.
 - The countries shown are derived from the source IP addresses. They do not tell you where an attacker is.
 - The countries shown for simulated logs and local tests are made-up assignments.
 - Only HTTP is received. HTTPS, SSH and other protocols are out of scope.
-- Country data comes from [DB-IP](https://db-ip.com) (CC BY 4.0) and the map from Natural Earth (public domain).
+- Country data comes from [DB-IP](https://db-ip.com) (CC BY 4.0), the map from Natural Earth (public domain) and the typeface is B612 (SIL Open Font License 1.1).
 
 See [docs/SPEC.md](docs/SPEC.md) for the full specification, and [docs/DECISIONS.md](docs/DECISIONS.md) for design reasons and what will not be built (both in Japanese).

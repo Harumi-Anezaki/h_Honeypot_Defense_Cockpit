@@ -12,7 +12,7 @@
 
 - **種別**：通常アプリ（`standard`）。攻撃を受けるサーバー側と、手元で見る側の2つに分かれている
 - **内容**：命令を絶対に実行しない低対話型のHTTPハニーポットと、そのログを3D地球儀とグラフで見るダッシュボード
-- **技術**：Python（標準ライブラリだけ）／React（Vite）+ TypeScript、react-globe.gl／国判定は DB-IP Lite
+- **技術**：Python（標準ライブラリだけ）／React（Vite）+ TypeScript、Three.js／国判定は DB-IP Lite
 
 ### ドキュメント
 
@@ -52,7 +52,9 @@
 │  ├─ vite.config.ts         待ち受けの範囲と設定の読み込み
 │  ├─ shared/model.ts        サーバーと画面で共通の型
 │  ├─ server/                plugin.ts（API）/ log-store.ts（読み込み）/ event.ts（1行の検査）/ aggregate.ts（集計）/ geo.ts（国判定）
-│  ├─ src/                   App.tsx / useDashboard.ts / format.ts / styles.css（色）/ components/
+│  ├─ src/                   App.tsx / useDashboard.ts（取得）/ useReplay.ts（再生）/ useFit.ts（入る行数）/ format.ts / styles.css（色）
+│  │  ├─ components/         画面の部品。GlobeView.tsx が globe/ とつなぐ
+│  │  └─ globe/              engine.ts（進行）/ layers.ts（描くもの）/ shaders.ts（GPUのプログラム）/ honeycomb.ts（六角形のマス）/ atlas.ts（国の位置）/ orbit.ts（見る向き）/ sphere.ts（座標）
 │  ├─ scripts/               update-geoip.mjs（国判定データの取得）
 │  ├─ tests/
 │  └─ data/                  mock/ live/ geoip/（すべて Git 管理外）
@@ -64,7 +66,7 @@
 1. **受け取った内容を実行しない**：collector が受け取った値を、コマンド・コード・SQL・テンプレート・ファイル名として使わない。応答は `decoys.py` の定数だけにし、受け取った値を埋め込まない。
 2. **collector から外へ接続しない**：通知、名前解決、逆スキャン、外部APIの呼び出しを作らない。
 3. **collector は Python の標準ライブラリだけで書く**：`collector/tests/test_safety.py` の一覧にないものは使わない。テストを通すために一覧を広げない。必要な時は、理由を説明して利用者の承認を得る。
-4. **ログの内容は、文字としてだけ表示する**：`visibleText()` を通し、React の通常の表示を使う。HTML として差し込まない（`dangerouslySetInnerHTML` を使わない）。地球儀のラベルは HTML として描かれるので、ログの文字を渡さない。
+4. **ログの内容は、文字としてだけ表示する**：`visibleText()` を通し、React の通常の表示を使う。HTML として差し込まない（`dangerouslySetInnerHTML` を使わない）。地球儀の上の国名は国コードから作り、ログの文字を渡さない。
 5. **ダッシュボードはPCの中だけで動かす**：`127.0.0.1` 以外で待ち受けない。外部の画像・フォント・スクリプト・APIを使わない。例外は、利用者が実行する `update-geoip.mjs` だけ。
 6. **パスワードと本文は、求められた時だけ返す**：APIの既定の応答に含めない。
 7. **模擬データの送信元には、予約済みのアドレスだけを使う**：`tools/samples.py` と `dashboard/server/geo.ts` の対応に従う。
@@ -104,14 +106,19 @@
 | 分類のルール | `RULESET_VERSION` を1つ上げる。一致する例と、一致しない例のテストを足す。正規表現の繰り返しには上限を付ける |
 | コンテナのネットワーク名やログの場所 | `infra/` の `compose.yaml`、`check.sh`、`firewall/`、`logrotate/`、`ssh/` |
 | ログの項目 | `recorder.py` の `SCHEMA_VERSION`、`dashboard/server/event.ts`、`docs/SPEC.md` |
-| 種別 | `classifier.py`、`shared/model.ts`、`format.ts`、`styles.css` の色 |
+| 種別 | `classifier.py`、`shared/model.ts`、`format.ts`（名前と説明）、`styles.css` の色 |
+| 世界地図（`world-atlas`） | 地図の国番号と2文字のコードの対応表 `src/globe/country-codes.json` |
 | 模擬の国 | `mock-countries.json` の並び（末尾にだけ足す）、`generate_mock_logs.py` の `COUNTRY_SHARES` |
 
 ### 画面
 
 - 暗い配色だけにし、色は `styles.css` の先頭の変数にまとめる。
-- 青は「全件」、そのほかの色は種別を表す。種別の色と並びは、隣り合う色の見分けやすさを検査して決めたので、入れ替えない。
+- 白は「全件」、そのほかの色は種別を表す。枠、背景、ボタンに色を付けない。
+- 種別の色と並びは、隣り合う色の見分けやすさを検査して決めたので、入れ替えない。
 - 色だけで区別しない。種別の名前と数字を、必ず横に出す。
+- 最初に見える画面（`.stage`）は人に見せる場所なので、送信元のIPアドレス、ID、パスワードを出さない。これらは「記録の詳細」だけに置く。
+- 飛んでくる光は、直近100件の再生。今起きている攻撃のように書かない。
+- 動きには止める方法を付け、OSで動きを減らす設定の時は、止めた状態で始める。
 - 文言は短く、「です・ます」で書く。お知らせには、何が起きたかと、次に何をすればよいかを書く。
 
 ### ファイルの分割と書式

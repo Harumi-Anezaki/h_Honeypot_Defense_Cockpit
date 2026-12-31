@@ -38,6 +38,6 @@ export default defineConfig(({ mode }) => {
     ],
     server: { ...local, watch: { ignored: ['**/data/**'] }, fs: { deny: PRIVATE_FILES } },
     preview: local,
-    build: { chunkSizeWarningLimit: 3000 },
+    build: { chunkSizeWarningLimit: 800 },
   };
 });

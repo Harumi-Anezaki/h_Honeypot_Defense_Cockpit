@@ -1,13 +1,28 @@
 import type { CategoryId, Range, Source } from '../shared/model.ts';
 
+interface Category {
+  label: string;
+  color: string;
+  /** What this kind of request looks like, for readers who do not know the term. */
+  note: string;
+}
+
 /** The colours are defined once, in styles.css, and always belong to the same category. */
-export const CATEGORIES: Record<CategoryId, { label: string; color: string }> = {
-  scan: { label: 'スキャン', color: 'var(--scan)' },
-  auth_attempt: { label: '認証試行', color: 'var(--auth)' },
-  sqli: { label: 'SQLi風', color: 'var(--sqli)' },
-  path_traversal: { label: 'パストラバーサル風', color: 'var(--traversal)' },
-  code_injection: { label: 'コード注入風', color: 'var(--injection)' },
-  other: { label: 'その他', color: 'var(--other)' },
+export const CATEGORIES: Record<CategoryId, Category> = {
+  scan: { label: 'スキャン', color: 'var(--scan)', note: '入り口や、置き忘れたファイルを探しています。' },
+  auth_attempt: { label: '認証試行', color: 'var(--auth)', note: 'IDとパスワードを試して、入ろうとしています。' },
+  sqli: { label: 'SQLi風', color: 'var(--sqli)', note: 'データベースへの命令に似た文字が入っています。' },
+  path_traversal: {
+    label: 'パストラバーサル風',
+    color: 'var(--traversal)',
+    note: '公開していないファイルを読もうとする形です。',
+  },
+  code_injection: {
+    label: 'コード注入風',
+    color: 'var(--injection)',
+    note: 'サーバーで動く命令に似た文字が入っています。',
+  },
+  other: { label: 'その他', color: 'var(--other)', note: 'どの手口の形にも当てはまりません。' },
 };
 
 export const SOURCE_LABELS: Record<Source, string> = { mock: '模擬ログ', live: '実ログ' };
@@ -33,11 +48,13 @@ const second = new Intl.DateTimeFormat('ja-JP', {
   minute: '2-digit',
   second: '2-digit',
 });
+const clock = new Intl.DateTimeFormat('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
 export const formatCount = (value: number): string => number.format(value);
 export const formatShare = (part: number, whole: number): string => percent.format(whole ? part / whole : 0);
 export const formatMinute = (time: number): string => minute.format(time);
 export const formatSecond = (time: number): string => second.format(time);
+export const formatClock = (time: number): string => clock.format(time);
 
 const SHORT: Record<string, string> = { '\n': '\\n', '\r': '\\r', '\t': '\\t' };
 /** Control characters, line separators, zero-width characters and marks that reverse the reading direction. */
@@ -52,15 +69,4 @@ export function visibleText(text: string): string {
     const code = character.charCodeAt(0).toString(16);
     return SHORT[character] ?? (code.length <= 2 ? `\\x${code.padStart(2, '0')}` : `\\u${code.padStart(4, '0')}`);
   });
-}
-
-/** Axis steps at round numbers: at most four lines above zero. */
-export function axisTicks(highest: number): number[] {
-  if (highest <= 0) return [0, 1];
-  const rough = highest / 4;
-  const magnitude = 10 ** Math.floor(Math.log10(rough));
-  const step = Math.max(1, [1, 2, 5, 10].map((factor) => factor * magnitude).find((size) => size >= rough) ?? 1);
-  const ticks = [0];
-  while (ticks[ticks.length - 1] < highest) ticks.push(ticks[ticks.length - 1] + step);
-  return ticks;
 }

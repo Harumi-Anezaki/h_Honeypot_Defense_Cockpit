@@ -1,9 +1,9 @@
 /** Newest requests. Everything from the log is shown as plain text through visibleText(). */
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import type { StreamEvent } from '../../shared/model.ts';
 import { CATEGORIES, formatCount, formatSecond, PROBLEM_LABELS, visibleText } from '../format.ts';
-import { Card } from './Card.tsx';
 import { Toggle } from './Controls.tsx';
+import { Panel } from './Panel.tsx';
 
 interface LogStreamProps {
   events: StreamEvent[];
@@ -60,20 +60,21 @@ function Details({ event, reveal }: { event: StreamEvent; reveal: boolean }) {
   );
 }
 
-export function LogStream({ events, reveal, onReveal }: LogStreamProps) {
+export const LogStream = memo(function LogStream({ events, reveal, onReveal }: LogStreamProps) {
   const [opened, setOpened] = useState<string | null>(null);
   const arrivals = useArrivals(events);
   return (
-    <Card
-      className="stream-card"
-      title="最新のログ"
+    <Panel
+      id="log"
+      className="log"
+      title="記録の詳細"
       note={`新しい順に${formatCount(events.length)}件。5秒ごとに更新`}
       actions={<Toggle label="パスワードと本文を表示" checked={reveal} onChange={onReveal} />}
     >
       {events.length === 0 ? (
         <p className="empty">この期間の記録はありません</p>
       ) : (
-        <div className="stream" tabIndex={0} role="region" aria-label="最新のログ">
+        <div className="stream" tabIndex={0} role="region" aria-label="記録の詳細">
           <table>
             <thead>
               <tr>
@@ -106,7 +107,7 @@ export function LogStream({ events, reveal, onReveal }: LogStreamProps) {
                         <span className="muted">{event.country ?? '国は不明'}</span>
                       </td>
                       <td className="category">
-                        <i className="swatch" style={{ background: CATEGORIES[event.category].color }} />
+                        <i className="hexagon" style={{ background: CATEGORIES[event.category].color }} />
                         {CATEGORIES[event.category].label}
                       </td>
                       <td>
@@ -135,6 +136,6 @@ export function LogStream({ events, reveal, onReveal }: LogStreamProps) {
           </table>
         </div>
       )}
-    </Card>
+    </Panel>
   );
-}
+});

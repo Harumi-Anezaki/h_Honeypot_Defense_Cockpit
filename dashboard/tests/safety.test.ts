@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { createApi, DEVELOPMENT_POLICY, STRICT_POLICY } from '../server/plugin.ts';
-import { axisTicks, visibleText } from '../src/format.ts';
+import { visibleText } from '../src/format.ts';
 import config from '../vite.config.ts';
 import { line, temporaryFolder } from './helpers.ts';
 
@@ -83,7 +83,8 @@ describe('vite.config.ts', () => {
 describe('page source', () => {
   const folder = path.join(import.meta.dirname, '../src');
   const files = readdirSync(folder, { recursive: true, encoding: 'utf8' })
-    .filter((name) => /\.tsx?$/.test(name))
+    .filter((name) => /\.(tsx?|css)$/.test(name))
+    .concat('../index.html')
     .map((name) => ({ name, text: readFileSync(path.join(folder, name), 'utf8') }));
 
   it('never turns text into HTML or code', () => {
@@ -94,7 +95,9 @@ describe('page source', () => {
 
   it('refers to no outside address except the required licence link', () => {
     const outside = /(?:https?:)?\/\/[a-z0-9-]+\.[a-z]/i;
-    for (const { name, text } of files) assert.doesNotMatch(text.replaceAll('https://db-ip.com', ''), outside, name);
+    // The second one is the name of the SVG format. Nothing is loaded from it.
+    const known = /https:\/\/db-ip\.com|http:\/\/www\.w3\.org\/2000\/svg/g;
+    for (const { name, text } of files) assert.doesNotMatch(text.replaceAll(known, ''), outside, name);
   });
 });
 
@@ -107,14 +110,5 @@ describe('visibleText', () => {
 
   it('leaves ordinary text alone', () => {
     for (const text of ['/wp-login.php?a=1&b=<b>', '日本語 العربية', '😀']) assert.equal(visibleText(text), text);
-  });
-});
-
-describe('axisTicks', () => {
-  it('uses round steps that reach the highest value', () => {
-    assert.deepEqual(axisTicks(0), [0, 1]);
-    assert.deepEqual(axisTicks(3), [0, 1, 2, 3]);
-    assert.deepEqual(axisTicks(231), [0, 100, 200, 300]);
-    assert.deepEqual(axisTicks(4000), [0, 1000, 2000, 3000, 4000]);
   });
 });
