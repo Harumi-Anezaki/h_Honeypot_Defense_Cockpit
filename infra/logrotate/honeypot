@@ -1,0 +1,13 @@
+# One file per day, 30 days. The honeypot notices the rename and opens a new file by itself.
+/srv/honeypot/logs/events.jsonl {
+    su honeypot honeypot
+    daily
+    rotate 30
+    maxage 30
+    dateext
+    dateformat -%Y%m%d
+    compress
+    missingok
+    notifempty
+    nocreate
+}

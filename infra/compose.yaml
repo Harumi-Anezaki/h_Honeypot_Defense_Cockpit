@@ -1,0 +1,35 @@
+# Started by setup.sh and publish.sh. The bridge name is used by firewall/honeypot-firewall.sh.
+name: honeypot
+
+services:
+  collector:
+    build: ../collector
+    image: honeypot-collector
+    restart: unless-stopped
+    user: "10001:10001"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    memswap_limit: 256m
+    cpus: 0.5
+    environment:
+      HONEYPOT_SENSOR: vps
+    # publish.sh writes HONEYPOT_PUBLISH to infra/.env. Without it, only the server itself can connect.
+    ports: ["${HONEYPOT_PUBLISH:-127.0.0.1:8080}:8080"]
+    volumes: ["/srv/honeypot/logs:/logs"]
+    # No resolver answers here, so names cannot be looked up either.
+    dns: ["127.0.0.1"]
+    networks: [trap]
+    logging:
+      driver: json-file
+      options: { max-size: 1m, max-file: "3" }
+
+networks:
+  trap:
+    driver: bridge
+    # With IPv6 the sender's address would be hidden behind Docker's proxy.
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.name: honeypot0

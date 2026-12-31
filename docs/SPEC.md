@@ -8,11 +8,12 @@
 |---|---|---|
 | `collector/` | VPS（今は自分のPCで確認） | HTTPを受け、固定のページを返し、内容をログに書く |
 | `dashboard/` | 手元のPC | ログを読み、3D地球儀とグラフで表示する |
-| `tools/` | 手元のPC | 模擬ログの生成と、ローカルでの確認 |
+| `infra/` | VPS | 安全に置くための設定、点検、公開の切り替え |
+| `tools/` | 手元のPC | 模擬ログの生成、ローカルでの確認、VPSからのログの取得 |
 
 2つの部分をつなぐのはログファイルだけです。collector から dashboard へ接続する仕組みはありません。
 
-> **まだ確かめていないこと**：コンテナのビルド、ファイアウォール、ログローテーションは Phase 2 で確かめます。一覧は [DECISIONS.md](DECISIONS.md) の「確認の状況」にあります。
+> **まだ確かめていないこと**：`infra/` の設定は、本物のVPSではまだ動かしていません。一覧は [DECISIONS.md](DECISIONS.md) の「確認の状況」にあります。
 
 ## 2. collector
 
@@ -187,9 +188,23 @@ Windows 以外では、`npm.cmd` を `npm` に読み替える。
 |---|---|---|
 | `py tools/generate_mock_logs.py` | 模擬ログを `dashboard/data/mock` に作る。自分が作ったログだけを上書きし、それ以外のログがあれば止まる | `--events`（5000）、`--days`（7）、`--seed`（1）、`--out` |
 | `py tools/local_probe.py` | 自分のPCの collector に見本のリクエストを送り、送った値が応答に出ないことを確かめる。送信先は `127.0.0.1` 固定 | `--port`（8080）、`--visits`（40）、`--seed` |
+| `py tools/fetch_logs.py (アドレス)` | VPSのログを、SFTPで `dashboard/data/live` に写す。サーバーで消えた古い日の分は手元に残す。ローカルで試したログがある時は止まる | `--port`（22）、`--key`（`~/.ssh/honeypot_logs`） |
 
 模擬ログは、collector と同じ解析・分類・記録の処理を通して作るので、形式は本物と同じになる。
 
-## 5. コンテナ
+## 5. infra
 
-`collector/Dockerfile` は、Python の公式イメージ（`python:3.14-slim`）に `honeypot/` だけを入れる。UID 10001 の一般ユーザーで動き、`0.0.0.0:8080` で待ち受け、`/logs` に書く。読み取り専用、権限の制限、外向き通信の遮断は、起動する側の設定で行う（Phase 2）。
+Ubuntu 22.04、24.04、26.04 の、仮想マシン型のVPSが対象。Oracle Cloud とコンテナ型のVPSでは、`setup.sh` が止まる。手順は [RUNBOOK.md](../infra/RUNBOOK.md) にある。
+
+| コマンド（サーバーで、`sudo bash` を付けて実行） | 内容 |
+|---|---|
+| `infra/setup.sh` | OSの更新、Docker の導入、ファイアウォール、ログの切り替え、読み取り専用のSSHユーザー、おとりの起動。もう一度実行すると更新になる |
+| `infra/lock-ssh.sh` | SSHを鍵だけにし、root を禁止する。直近1日に鍵で入った記録がなければ止まる |
+| `infra/check.sh` | 踏み台にされない状態かを点検する。不合格があれば終了コード1。途中で、おとりを数秒止める |
+| `infra/publish.sh open` | 点検に合格し、業者の許可を確認した時だけ、80番で公開する |
+| `infra/publish.sh close` | サーバーの中だけに戻す |
+
+- **コンテナ**：`python:3.14-slim` に `honeypot/` だけを入れる。UID 10001、読み取り専用、権限なし、64プロセス、256MB まで。初めは `127.0.0.1:8080` だけで待ち受ける。
+- **外向き通信**：コンテナから始まる通信をすべて捨てる。出てよいのは、届いたリクエストへの返事だけ。出ようとした記録は、カーネルのログに `honeypot-egress:` と残る。
+- **ログ**：`/srv/honeypot/logs` に置く。1日ごとに切り替えて圧縮し、30日で消す。
+- **取得用のユーザー**：`honeylog`。`infra/log-key.pub` の鍵で、ログのフォルダーをSFTPで読むことしかできない。

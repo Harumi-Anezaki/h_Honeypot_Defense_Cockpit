@@ -1,0 +1,13 @@
+[Unit]
+Description=Block connections that start inside the honeypot container
+After=ufw.service
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/honeypot-firewall
+
+[Install]
+# If the rules cannot be set, Docker does not start either.
+RequiredBy=docker.service

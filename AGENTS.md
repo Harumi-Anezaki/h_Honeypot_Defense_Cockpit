@@ -2,7 +2,7 @@
 
 このリポジトリを変更する開発者とAIエージェントは、作業の前にこのファイルを読んでください。
 
-> **現在の段階：Phase 1（自分のPCの中での動作確認）まで実装済み。** VPSの設定（`infra/`）は Phase 2 で作ります。まだ確かめていないことは、`docs/DECISIONS.md` の「確認の状況」にあります。
+> **現在の段階：VPSの設定（`infra/`）まで実装済み。ただし、本物のVPSではまだ動かしていません。**まだ確かめていないことは、`docs/DECISIONS.md` の「確認の状況」にあります。
 
 ---
 
@@ -19,6 +19,7 @@
 | ファイル | 内容 |
 |---|---|
 | `SECURITY.md` | 必ず守る条件、VPSに載せる前のチェック、運用中の点検 |
+| `infra/RUNBOOK.md` | VPSに置く手順、公開、週1回の点検、止め方（初心者向け） |
 | `docs/SPEC.md` | 実装済みの機能、ログの形式、分類、画面、設定項目 |
 | `docs/DECISIONS.md` | 設計判断、見送ったもの、作らないもの（Non-Goals）、確認の状況 |
 | `docs/VERIFY.md` | 変更した後の確認手順 |
@@ -42,6 +43,11 @@
 │  │  ├─ recorder.py         ログへの追記
 │  │  └─ guard.py            実行中のガード
 │  └─ tests/
+├─ infra/                    VPSに安全に置くための設定
+│  ├─ RUNBOOK.md             手順書
+│  ├─ setup.sh / lock-ssh.sh / check.sh / publish.sh / lib.sh
+│  ├─ compose.yaml           コンテナの制限
+│  └─ firewall/ logrotate/ ssh/
 ├─ dashboard/                手元のPCで動かす側
 │  ├─ vite.config.ts         待ち受けの範囲と設定の読み込み
 │  ├─ shared/model.ts        サーバーと画面で共通の型
@@ -50,7 +56,7 @@
 │  ├─ scripts/               update-geoip.mjs（国判定データの取得）
 │  ├─ tests/
 │  └─ data/                  mock/ live/ geoip/（すべて Git 管理外）
-└─ tools/                    generate_mock_logs.py / local_probe.py / samples.py
+└─ tools/                    generate_mock_logs.py / local_probe.py / fetch_logs.py / samples.py / tests/
 ```
 
 ### 絶対に守ること
@@ -62,11 +68,12 @@
 5. **ダッシュボードはPCの中だけで動かす**：`127.0.0.1` 以外で待ち受けない。外部の画像・フォント・スクリプト・APIを使わない。例外は、利用者が実行する `update-geoip.mjs` だけ。
 6. **パスワードと本文は、求められた時だけ返す**：APIの既定の応答に含めない。
 7. **模擬データの送信元には、予約済みのアドレスだけを使う**：`tools/samples.py` と `dashboard/server/geo.ts` の対応に従う。
-8. **LLM を使わない**：分類と集計は、決まったルールで行う。
-9. **秘密情報・個人パス・実際のログを入れない**：APIキー、パスワード、PC固有の絶対パス、`events.jsonl` を、Git で管理するファイルに含めない。
-10. **Non-Goals を実装しない**：`docs/DECISIONS.md` の「作らないもの」は、依頼なしに作らない。
-11. **公開できる状態を保つ**：リポジトリ内に `.agents/` を作らない。
-12. **ドキュメントを同時に直す**：機能・画面・操作・設定項目を変えたら、同じ作業の中で `docs/SPEC.md` と3言語の README を直す。
+8. **公開前の点検を弱めない**：`infra/check.sh` の項目を、合格させるために減らしたり緩めたりしない。`publish.sh open` から点検を外さない。
+9. **LLM を使わない**：分類と集計は、決まったルールで行う。
+10. **秘密情報・個人パス・実際のログを入れない**：APIキー、パスワード、PC固有の絶対パス、`events.jsonl` を、Git で管理するファイルに含めない。
+11. **Non-Goals を実装しない**：`docs/DECISIONS.md` の「作らないもの」は、依頼なしに作らない。
+12. **公開できる状態を保つ**：リポジトリ内に `.agents/` を作らない。
+13. **ドキュメントを同時に直す**：機能・画面・操作・設定項目を変えたら、同じ作業の中で `docs/SPEC.md` と3言語の README を直す。
 
 ---
 
@@ -81,7 +88,7 @@
 | TypeScript の関数・変数・フック | `camelCase`（`useDashboard`） | `snake_case`（ログの項目名だけは、そのまま使う） |
 | 環境変数 | `HONEYPOT_`（collector）、`COCKPIT_`（dashboard）で始める | 接頭辞のない名前 |
 | CSS クラス | `kebab-case`。状態は `is-` で始める（`is-new`） | コンポーネントに色コードを直接書く |
-| コメントとプログラムの出力 | 英語。理由だけを短く書く | 処理の言い換え |
+| コメントとプログラムの出力 | 英語。理由だけを短く書く。`infra/` のメッセージだけは、利用者が読むので日本語 | 処理の言い換え |
 | 画面の文言とドキュメント | 日本語（README は3言語） | 英語だけの表示 |
 
 ### 状態の正本
@@ -95,6 +102,7 @@
 | 変えるもの | 一緒に直すもの |
 |---|---|
 | 分類のルール | `RULESET_VERSION` を1つ上げる。一致する例と、一致しない例のテストを足す。正規表現の繰り返しには上限を付ける |
+| コンテナのネットワーク名やログの場所 | `infra/` の `compose.yaml`、`check.sh`、`firewall/`、`logrotate/`、`ssh/` |
 | ログの項目 | `recorder.py` の `SCHEMA_VERSION`、`dashboard/server/event.ts`、`docs/SPEC.md` |
 | 種別 | `classifier.py`、`shared/model.ts`、`format.ts`、`styles.css` の色 |
 | 模擬の国 | `mock-countries.json` の並び（末尾にだけ足す）、`generate_mock_logs.py` の `COUNTRY_SHARES` |

@@ -11,6 +11,7 @@
 *.mmdb
 *.mmdb.gz
 *.log
+/infra/log-key.pub
 
 # 依存パッケージと生成物
 node_modules/

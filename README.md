@@ -4,7 +4,7 @@
 
 An HTTP honeypot that only records what attackers send (`collector`), and a dashboard that shows its log on your own computer as a 3D globe and charts (`dashboard`).
 
-> **Phase 1 (checked on a local computer) is complete.** The settings for running it on a VPS (`infra/`: container settings, firewall, log rotation and a runbook) do not exist yet. Do not expose it to the internet until they do.
+> **It has been tested on a local computer.** Settings and a runbook for a VPS (`infra/`) are included, but they have not been tried on a real VPS yet.
 
 ## Features
 
@@ -13,6 +13,7 @@ An HTTP honeypot that only records what attackers send (`collector`), and a dash
 - **3D globe**: Lines run from the source countries to your server. The more requests, the thicker the line.
 - **Charts and lists**: Requests by hour, the ten most targeted paths, a pie chart of attack types and the latest 100 records, updated every five seconds.
 - **Simulated logs**: You can try the dashboard with made-up logs, without a VPS.
+- **Settings for a VPS**: A firewall that blocks outbound traffic, a container with minimal rights and log rotation. The honeypot cannot be made public until a safety check passes.
 - **A dashboard that stays on your computer**: It runs only on `127.0.0.1` and contacts no other server. Recorded passwords stay hidden until you choose to show them.
 
 ## Requirements
@@ -59,6 +60,14 @@ npm.cmd --prefix dashboard run geoip
 ```
 
 This downloads the free DB-IP Lite database (about 8 MB). Restart the dashboard afterwards. The data is updated monthly, so run the command again whenever you want a newer version.
+
+### 4. Put it on a VPS and record real attacks
+
+Follow [infra/RUNBOOK.md](infra/RUNBOOK.md) (Japanese). You need a virtual-machine VPS that offers an Ubuntu LTS release. Afterwards, copy the logs with this command (replace the address with your server's).
+
+```powershell
+py tools/fetch_logs.py 203.0.113.5
+```
 
 ## Configuration
 

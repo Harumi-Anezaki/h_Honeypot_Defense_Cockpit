@@ -2,8 +2,7 @@
 
 このハニーポットを自分で運用する人のための文書です。
 
-> **状態（2026-12-31）：Phase 1 まで。** 「2. ローカル検証手順」は、Windows 11 ですべて合格しています。
-> 「3. VPSに載せる前のチェック」で使うテンプレート（`infra/`）は、まだありません。Phase 2 で作り、実際のVPSの動作に合わせてこの文書も直します。**それまでは、インターネットに公開しないでください。**
+> **状態（2026-12-31）：本物のVPSでは未確認。** 「2. ローカル検証手順」は Windows 11 で合格しています。VPSの設定（`infra/`）は、書式の検査と、サーバーを模した試験までです。**「3. VPSに載せる前のチェック」がすべて済むまで、インターネットに公開しないでください。**
 
 ## 1. 必ず守る条件
 
@@ -98,137 +97,62 @@ py tools/local_probe.py
 
 ## 3. VPSに載せる前のチェック
 
-**すべて通るまで、80番ポートを開けない。** 最初は `127.0.0.1:8080:8080` で公開し、SSHトンネルを使って自分だけで試す。
+置き方の手順は [infra/RUNBOOK.md](infra/RUNBOOK.md) にある。**すべて済むまで、80番ポートを開けない。**
 
-```bash
-ssh -L 8080:127.0.0.1:8080 <ユーザー名>@<VPSのアドレス>
-```
+### 3-1. 自分で確かめること
 
-### 3-1. 契約と置き場所
-
-- [ ] VPS事業者の利用規約で、ハニーポットの設置が禁止されていない。書かれていなければ問い合わせ、回答を残した
+- [ ] VPS事業者から、ハニーポットを置いてよいという回答を得て、保存した
 - [ ] ハニーポット専用のVPSで、他のサービス、個人データ、APIキー、他のサーバーへのSSH鍵がない
 - [ ] 実在の会社やサービスと紛らわしいドメイン名を付けていない。偽ログイン画面にロゴや商標画像を使っていない
-- [ ] ログの保存期間（初期値30日）を決めた
+- [ ] SSHの秘密鍵が、自分のPCの中だけにある
 
-### 3-2. ホスト
+### 3-2. `check.sh` が確かめること
 
-- [ ] OSが最新で、自動セキュリティ更新が有効になっている
-- [ ] Docker Engine が 28.0.0 以降（それより古い版では、`127.0.0.1` だけに公開したポートへ、同じネットワーク上の他の機器から届くことがある）
-- [ ] SSHは公開鍵だけで、rootログインを禁止し、接続元を自分のIPアドレスに限っている
+```bash
+sudo bash infra/check.sh
+```
 
-  ```bash
-  sudo sshd -T | grep -Ei '^(passwordauthentication|kbdinteractiveauthentication|permitrootlogin) '
-  ```
+1つでも不合格なら、終了コード1で終わる。公開する `publish.sh open` は、この点検に合格した時だけ先へ進む。
 
-  3行とも `no` なら合格。
+| 対象 | 合格の条件 |
+|---|---|
+| サーバー | ufw が受信も送信も初めから拒否する。SSHは鍵だけで root は入れない。自動更新が有効。Docker が 28 以降で nftables 方式ではない。TCPの入り口が、SSHと公開後の80番だけ |
+| コンテナ | UID 10001、読み取り専用、権限なし。プロセス数とメモリに上限がある。渡しているのがログ用フォルダーだけ |
+| 外への通信 | おとりから、IPv4、IPv6、サーバー自身のSSH、名前解決のどれも届かない。止めたのがこのファイアウォールの設定である。点検の時以外に、出ようとした記録がない |
+| 記録 | 偽の画面が出て、記録が残る。ログの切り替えと再起動の後も続く。すぐに正常に止まる |
+| ログの取得 | 専用のSSHユーザーは、ログを読むことしかできない |
 
-- [ ] 外から届くアドレスで待ち受けているのが、SSH（公開後は80番も）だけ。Docker のAPI（2375番、2376番）が出ていない
+### 3-3. 二重の壁になっている理由
 
-  ```bash
-  sudo ss -tulpn
-  ```
+**ufw だけでは、コンテナの通信を止められない。** Docker はコンテナの通信を、ufw が見ている `INPUT`・`OUTPUT` チェーンより手前で振り分ける。そのため、サーバー自身の通信は ufw で、コンテナの通信は `DOCKER-USER` と `INPUT` に入れた専用のルールで止める。ルールを入れられない時は、Docker も起動しない。
 
-### 3-3. ファイアウォール（踏み台防止の要）
+サーバー自身の送信は、名前解決、時刻同期、アドレスの更新（DHCP）、80番と443番（OSと Docker の更新）だけを許可する。
 
-**ufw だけでは、コンテナの通信を止められない。** Docker はコンテナの通信を、ufw が見ている `INPUT`・`OUTPUT` チェーンより手前で振り分ける。そのため、ホスト自身の通信は ufw で、コンテナの通信は `DOCKER-USER` チェーンで、別々に止める。
+### 3-4. 公開した直後
 
-- [ ] ufw の既定が、受信も送信も拒否になっている。許可した送信は、DNS、時刻同期、OSの更新だけ
-
-  ```bash
-  sudo ufw status verbose
-  ```
-
-- [ ] Docker のファイアウォール方式が iptables になっている。nftables 方式には `DOCKER-USER` チェーンがなく、ルールが効かない
-
-  ```bash
-  docker info | grep -i firewall
-  ```
-
-  何も表示されない版では、下の通信テストの結果で判断する。
-
-- [ ] コンテナから始まる通信を捨てるルールが、IPv4 と IPv6 の両方にある
-
-  ```bash
-  sudo iptables -L DOCKER-USER -n -v
-  sudo ip6tables -L DOCKER-USER -n -v
-  ```
-
-- [ ] コンテナの中から外へ出られない。次の4つが**すべて失敗する**（時間切れ、または名前解決のエラー）
-
-  ```bash
-  docker compose exec collector python -c "import socket; socket.create_connection(('1.1.1.1', 443), 5)"
-  docker compose exec collector python -c "import socket; socket.create_connection(('2606:4700:4700::1111', 443), 5)"
-  docker compose exec collector python -c "import socket; print(socket.gethostbyname('example.com'))"
-  docker compose exec collector python -c "import socket; socket.create_connection(('<ブリッジのゲートウェイIP>', 22), 5)"
-  ```
-
-- [ ] 1つ目のテストの後に `DOCKER-USER` の件数が増えている（別の理由ではなく、このルールが止めたことの確認）
-- [ ] VPSを再起動した後も、上の4つがすべて失敗する
-
-### 3-4. コンテナ
-
-- [ ] root以外のユーザー、読み取り専用、権限なしで動いている
-
-  ```bash
-  docker inspect "$(docker compose ps -q collector)" --format 'user={{.Config.User}} readonly={{.HostConfig.ReadonlyRootfs}} privileged={{.HostConfig.Privileged}} capdrop={{.HostConfig.CapDrop}} secopt={{.HostConfig.SecurityOpt}} pids={{.HostConfig.PidsLimit}}'
-  ```
-
-  `user` が空でも `0` でも `root` でもなく、`readonly=true`、`privileged=false`、`capdrop=[ALL]`、`secopt` に `no-new-privileges` があり、`pids` に上限があれば合格。
-
-- [ ] コンテナがすぐに止まる（10秒近くかかる時は、停止の合図が届いていない）。止めた後は `docker compose up -d` で戻す
-
-  ```bash
-  time docker compose stop collector
-  ```
-
-- [ ] コンテナに渡しているのがログ用フォルダーだけで、`docker.sock` を渡していない
-
-  ```bash
-  docker inspect "$(docker compose ps -q collector)" --format '{{json .Mounts}}'
-  ```
-
-### 3-5. ログの保存と取得
-
-- [ ] ログローテーションの設定にエラーがなく、保存期間が決めたとおりになっている（`-d` は確認だけで、ファイルを変えない）
-
-  ```bash
-  sudo logrotate -d /etc/logrotate.d/honeypot
-  ```
-
-- [ ] ログファイルの名前が変わった後、新しい `events.jsonl` に記録が続いている
-- [ ] 上限を超える量を送っても、ログファイルの大きさが200MBで止まり、記録できなかった件数が画面に出る
-- [ ] ログ取得専用のユーザーは、SFTPでログを読むことしかできない。シェルへのログイン、書き込み、他のフォルダーの閲覧がすべて失敗する
-- [ ] 取得用のSSH鍵はこの用途専用で、VPSの中に秘密鍵がない
-
-### 3-6. 80番ポートを開けた直後
-
-- [ ] スマートフォンの回線など、VPSの外から偽ログイン画面が開ける
-- [ ] その時のログの送信元が、自分の回線のIPアドレスになっている。`172.` などのDocker内部のアドレスなら、送信元が隠れている（rootless モードや、IPv6 で受けた時に起きる）。直すまで80番を閉じる
-- [ ] 3-3 の通信テストをもう一度行い、4つともすべて失敗する
+- [ ] スマートフォンの回線から偽の画面が開け、ログの送信元が、その回線のIPアドレスになっている。`172.` などのDocker内部のアドレスなら、直すまで公開をやめる
+- [ ] `check.sh` にもう一度合格した
 
 ## 4. 運用中の点検
 
 ### 毎週
 
-- [ ] 3-3 の通信テストが、4つともすべて失敗する
-- [ ] OS と Docker を更新した
-- [ ] ディスクの空きが十分ある
+- [ ] `sudo bash infra/setup.sh` で更新し、`sudo bash infra/check.sh` に合格した
 - [ ] VPS事業者の管理画面で、送信量が急に増えていない
 
 ### すぐに止める条件
 
-- 自分のテスト以外で、コンテナから外へ接続を始めようとした記録がある
-- `docker compose logs collector` に `guard: blocked` がある（禁止した操作が、プログラムの中で試された）
-- `docker compose top collector` に、見覚えのないプロセスがある
+- `check.sh` で不合格が出た
 - VPS事業者から、不審な通信について連絡が来た
+- 送信量が急に増えた
+
+`sudo bash infra/publish.sh close` で公開をやめる。
 
 ### 侵害が疑われる時
 
-1. `docker compose down` でコンテナを止める。
-2. ログを手元PCへ取得する。
-3. VPSを破棄して、新しく作り直す。同じVPSを掃除して使い続けない。
-4. SSH鍵を作り直す。
+1. 公開をやめ、ログを手元PCへ取得する。
+2. VPSを破棄して、新しく作り直す。同じVPSを掃除して使い続けない。
+3. SSH鍵を作り直す。
 
 ## 5. この設計で防げないこと
 

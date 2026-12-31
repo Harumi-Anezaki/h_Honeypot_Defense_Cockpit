@@ -30,6 +30,16 @@ py -m unittest discover -s collector/tests -t collector
 | 記録 | 細工した文字列でも1件1行になる。上限で止まり、抜けた件数を数える | `test_recorder.py` |
 | 受け付け | 送った値が応答に出ない。長すぎる入力、遅い送信、多数の接続を、上限で切って動き続ける | `test_server.py` |
 
+### infra とログ取得の自動テスト
+
+```powershell
+py -m unittest discover -s tools/tests -t tools
+```
+
+全部合格すること。コンテナの制限、ファイアウォールのルール、公開前の点検が外れていないことと、ログの取得で記録を消したり二重に数えたりしないことを確かめる。
+
+`infra/` を変えた時は、[infra/RUNBOOK.md](../infra/RUNBOOK.md) の手順6の点検を、VPSの上でも行う。
+
 ### dashboard の自動テスト・型検査・組み立て
 
 ```powershell
