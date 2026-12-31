@@ -6,6 +6,12 @@
 
 > **已在本机上验证运行。** 用于部署到 VPS 的配置和操作手册（`infra/`）也已提供，但尚未在真实的 VPS 上试用。
 
+<!-- readme-demo:demo:start -->
+
+![仪表盘在 3D 地球仪上回放模拟攻击的画面](docs/images/demo.gif)
+
+<!-- readme-demo:demo:end -->
+
 ## 主要功能
 
 - **只做记录的蜜罐**：对 `/wp-login.php`、`/admin`、`/phpmyadmin`、`/.env` 等路径返回伪造的登录页面和伪造的配置文件。收到的内容只作为文本记录，绝不会作为命令或 SQL 执行。登录始终失败。

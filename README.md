@@ -6,6 +6,12 @@ An HTTP honeypot that only records what attackers send (`collector`), and a dash
 
 > **It has been tested on a local computer.** Settings and a runbook for a VPS (`infra/`) are included, but they have not been tried on a real VPS yet.
 
+<!-- readme-demo:demo:start -->
+
+![The dashboard replaying simulated attacks on a 3D globe](docs/images/demo.gif)
+
+<!-- readme-demo:demo:end -->
+
 ## Features
 
 - **A honeypot that only records**: It answers `/wp-login.php`, `/admin`, `/phpmyadmin`, `/.env` and similar paths with fake login pages and fake settings files. Whatever it receives is stored as text and never run as a command or SQL. Logins always fail.

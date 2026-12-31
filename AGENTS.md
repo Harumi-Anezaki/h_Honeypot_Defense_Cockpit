@@ -31,7 +31,7 @@
 ├─ AGENTS.md                 この規約
 ├─ SECURITY.md               安全設計とチェック項目
 ├─ README.md / README.ja.md / README.zh-CN.md
-├─ docs/                     SPEC.md / DECISIONS.md / VERIFY.md
+├─ docs/                     SPEC.md / DECISIONS.md / VERIFY.md / demo/（録画の手順）/ images/（README の GIF）
 ├─ collector/                VPSで動かす側
 │  ├─ Dockerfile
 │  ├─ honeypot/
